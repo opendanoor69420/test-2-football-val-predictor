@@ -10,6 +10,11 @@ NUMERIC_DEFAULTS = {
     "goals": 0.0,
     "assists": 0.0,
     "clean_sheets": 0.0,
+    "saves": 0.0,
+    "tackles": 0.0,
+    "interceptions": 0.0,
+    "passing_accuracy": 82.0,
+    "ball_recoveries": 0.0,
 }
 
 def load_data(file_path: str = "players.csv") -> pd.DataFrame:
@@ -25,13 +30,23 @@ def load_data(file_path: str = "players.csv") -> pd.DataFrame:
     df["position_category"] = df.get("position_category", pd.Series("Midfielders", index=df.index)).fillna("Midfielders").astype(str)
     df["subposition"] = df.get("subposition", pd.Series("CM", index=df.index)).fillna("CM").astype(str)
 
+    matches = pd.to_numeric(df.get("matches", 1.0), errors="coerce").fillna(1.0).clip(lower=1.0)
+    pos = df["position_category"]
+
     for col, default in NUMERIC_DEFAULTS.items():
         if col not in df.columns:
-            # Estimate clean sheets from matches for defenders/keepers if column is absent in CSV
             if col == "clean_sheets":
-                matches = pd.to_numeric(df.get("matches", 0.0), errors="coerce").fillna(0.0)
-                is_def_gk = df["position_category"].isin(["Defenders", "Goalkeepers"])
-                df[col] = (matches * 0.30).where(is_def_gk, 0.0)
+                df[col] = (matches * 0.30).where(pos.isin(["Defenders", "Goalkeepers"]), 0.0)
+            elif col == "saves":
+                df[col] = (matches * 3.1).where(pos == "Goalkeepers", 0.0)
+            elif col == "tackles":
+                df[col] = (matches * 2.1).where(pos == "Defenders", (matches * 1.4).where(pos == "Midfielders", 0.3))
+            elif col == "interceptions":
+                df[col] = (matches * 1.6).where(pos == "Defenders", (matches * 1.1).where(pos == "Midfielders", 0.2))
+            elif col == "ball_recoveries":
+                df[col] = (matches * 5.2).where(pos == "Midfielders", (matches * 4.5).where(pos == "Defenders", 1.5))
+            elif col == "passing_accuracy":
+                df[col] = 85.0
             else:
                 df[col] = float(default)
         else:
