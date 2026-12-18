@@ -9,7 +9,7 @@ from data_preprocessing import load_data
 from feature_engineering import FEATURE_COLUMNS, build_features
 from pr_calibration import calibrate_prediction
 
-CACHE_VERSION = "v4_clean_features"
+CACHE_VERSION = "v5_position_caps"
 
 
 @st.cache_resource
@@ -93,9 +93,14 @@ def predict_player_value(player_input: dict) -> dict:
         "player_reputation": float(player_input["player_reputation"]),
         "matches": float(player_input["matches"]),
         "minutes_played": float(player_input["minutes_played"]),
-        "goals": float(player_input["goals"]),
-        "assists": float(player_input["assists"]),
+        "goals": float(player_input.get("goals", 0)),
+        "assists": float(player_input.get("assists", 0)),
         "clean_sheets": float(player_input.get("clean_sheets", 0)),
+        "saves": float(player_input.get("saves", 0)),
+        "tackles": float(player_input.get("tackles", 0)),
+        "interceptions": float(player_input.get("interceptions", 0)),
+        "passing_accuracy": float(player_input.get("passing_accuracy", 82.0)),
+        "ball_recoveries": float(player_input.get("ball_recoveries", 0)),
         "position_category": pos_cat,
     }])
 
