@@ -9,10 +9,15 @@ from data_preprocessing import load_data
 from feature_engineering import FEATURE_COLUMNS, build_features
 from pr_calibration import calibrate_prediction
 
+CACHE_VERSION = "v4_clean_features"
+
+
 @st.cache_resource
-def get_trained_models(data_path: str = "players.csv") -> dict:
+def get_trained_models(data_path: str = "players.csv", version: str = CACHE_VERSION) -> dict:
     df = load_data(data_path)
     X = build_features(df)
+    feature_cols = list(X.columns)
+
     y_eur = df["market_value_eur"].astype(float)
     y_log = np.log1p(y_eur)
 
@@ -43,7 +48,7 @@ def get_trained_models(data_path: str = "players.csv") -> dict:
             pos_rf.fit(X.loc[idx], y_log.loc[idx])
             position_models[pos] = pos_rf
 
-    preds_log = global_model.predict(X_test)
+    preds_log = global_model.predict(X_test[feature_cols])
     preds_eur = np.expm1(np.clip(preds_log, 0.0, None))
 
     metrics = {
@@ -52,22 +57,35 @@ def get_trained_models(data_path: str = "players.csv") -> dict:
         "r2_log": float(r2_score(y_test_log, preds_log)),
     }
 
-    importances = pd.DataFrame({
-        "Feature": FEATURE_COLUMNS,
-        "Importance": global_model.feature_importances_,
-    }).sort_values("Importance", ascending=False).reset_index(drop=True)
+    importances = (
+        pd.DataFrame({"Feature": feature_cols, "Importance": global_model.feature_importances_})
+        .sort_values("Importance", ascending=False)
+        .reset_index(drop=True)
+    )
 
     return {
         "df": df,
         "global_model": global_model,
         "position_models": position_models,
+        "feature_columns": feature_cols,
         "metrics": metrics,
         "importances": importances,
     }
 
+
+def _align_features(model, X: pd.DataFrame, fallback_cols: list) -> pd.DataFrame:
+    expected = list(getattr(model, "feature_names_in_", fallback_cols))
+    aligned = X.copy()
+    for col in expected:
+        if col not in aligned.columns:
+            aligned[col] = 0.0
+    return aligned[expected]
+
+
 def predict_player_value(player_input: dict) -> dict:
-    bundle = get_trained_models()
+    bundle = get_trained_models("players.csv", CACHE_VERSION)
     pos_cat = player_input["position_category"]
+    fallback_cols = bundle.get("feature_columns", FEATURE_COLUMNS)
 
     row = pd.DataFrame([{
         "age": float(player_input["age"]),
@@ -82,10 +100,16 @@ def predict_player_value(player_input: dict) -> dict:
     }])
 
     X = build_features(row)
-    raw_eur = float(np.expm1(max(0.0, float(bundle["global_model"].predict(X)[0]))))
 
-    if pos_cat in bundle["position_models"]:
-        pos_eur = float(np.expm1(max(0.0, float(bundle["position_models"][pos_cat].predict(X)[0]))))
+    global_model = bundle["global_model"]
+    X_global = _align_features(global_model, X, fallback_cols)
+    raw_eur = float(np.expm1(max(0.0, float(global_model.predict(X_global)[0]))))
+
+    pos_models = bundle.get("position_models", {})
+    if pos_cat in pos_models:
+        pos_model = pos_models[pos_cat]
+        X_pos = _align_features(pos_model, X, fallback_cols)
+        pos_eur = float(np.expm1(max(0.0, float(pos_model.predict(X_pos)[0]))))
         blended_eur = 0.6 * pos_eur + 0.4 * raw_eur
     else:
         blended_eur = raw_eur
