@@ -2,8 +2,65 @@ import streamlit as st
 from model_engine import predict_player_value
 
 st.set_page_config(page_title="Football Market Value Estimator", layout="wide")
+
+st.markdown(
+    """
+    <style>
+        .stApp {
+            background-color: #05070a;
+            background-image:
+                radial-gradient(circle at 12% 10%, rgba(0, 229, 255, 0.14), transparent 36%),
+                radial-gradient(circle at 88% 18%, rgba(255, 42, 85, 0.13), transparent 38%),
+                linear-gradient(rgba(0, 229, 255, 0.03) 1px, transparent 1px),
+                linear-gradient(90deg, rgba(255, 42, 85, 0.03) 1px, transparent 1px);
+            background-size: 100% 100%, 100% 100%, 36px 36px, 36px 36px;
+            color: #eef6ff;
+        }
+        section[data-testid="stSidebar"] {
+            background: linear-gradient(180deg, #090d14 0%, #05070a 100%);
+            border-right: 1px solid rgba(0, 229, 255, 0.25);
+        }
+        .dataset-banner {
+            background: rgba(10, 15, 24, 0.88);
+            border: 1px solid rgba(0, 229, 255, 0.35);
+            border-left: 4px solid #ff2a55;
+            border-radius: 10px;
+            padding: 14px 18px;
+            margin: 10px 0 18px 0;
+        }
+        .dataset-banner strong {
+            color: #00e5ff;
+        }
+        .acc-pill {
+            display: inline-block;
+            padding: 4px 10px;
+            border-radius: 999px;
+            font-size: 0.85rem;
+            font-weight: 600;
+            background: rgba(0, 229, 255, 0.14);
+            border: 1px solid #00e5ff;
+            color: #7ef3ff;
+            margin-left: 8px;
+        }
+        div[data-testid="stMetric"] {
+            background: rgba(11, 16, 26, 0.86);
+            border: 1px solid rgba(0, 229, 255, 0.28);
+            border-top: 2px solid #ff2a55;
+            border-radius: 10px;
+            padding: 12px 14px;
+        }
+        div[data-testid="stMetricValue"] {
+            color: #00e5ff;
+        }
+        h1, h2, h3 {
+            color: #f4f9ff;
+        }
+    </style>
+    """,
+    unsafe_allow_html=True,
+)
+
 st.title("Football Player Market Value Estimator")
-st.caption("Position-Aware Random Forest + Performance-Gated Market Calibration (660 Transfermarkt Profiles)")
 
 with st.sidebar:
     st.header("Quick Benchmark Presets")
@@ -87,7 +144,7 @@ with st.sidebar:
         clean_sheets = st.number_input("Clean Sheets (1st Stat)", min_value=0, max_value=400, value=d_cs)
         tackles = st.number_input("Tackles Won (Defensive Contribution)", min_value=0, max_value=1000, value=d_tkl)
         interceptions = st.number_input("Interceptions (Defensive Contribution)", min_value=0, max_value=1000, value=d_int)
-    else:  # Goalkeepers
+    else:
         clean_sheets = st.number_input("Clean Sheets (= Saves)", min_value=0, max_value=400, value=d_cs)
         saves = st.number_input("Saves Made (= Clean Sheets)", min_value=0, max_value=2000, value=d_saves)
 
@@ -117,6 +174,27 @@ except Exception as e:
     st.error(f"Error loading dataset or model: {e}")
     st.stop()
 
+metrics = res.get("metrics", {})
+train_r2_pct = metrics.get("train_r2_pct", 0.0)
+accuracy_badge = (
+    f'<span class="acc-pill">Training R² Accuracy: {train_r2_pct:.1f}%</span>'
+    if metrics.get("show_train_accuracy")
+    else ""
+)
+
+st.markdown(
+    f"""
+    <div class="dataset-banner">
+        <strong>Dataset Source:</strong> Kaggle <code>davidcariboo/player-scores</code> —
+        <strong>{metrics.get("rows_used", 660)}</strong> players sampled
+        (<strong>200</strong> Attackers, <strong>200</strong> Midfielders,
+        <strong>200</strong> Defenders, <strong>60</strong> Goalkeepers)
+        {accuracy_badge}
+    </div>
+    """,
+    unsafe_allow_html=True,
+)
+
 st.subheader(f"Valuation Estimate: {name} ({subposition} • {club})")
 c1, c2, c3 = st.columns(3)
 c1.metric("Final Market Value", f"€{res['calibrated_eur']:,.0f}")
@@ -132,13 +210,5 @@ elif position_category == "Defenders":
 else:
     st.caption("Priority Order: **Player Reputation → Age → Matches Played → Clean Sheets = Saves**")
 
-col_left, col_right = st.columns([1.1, 1.2])
-with col_left:
-    st.subheader(f"Feature Importance ({position_category})")
-    st.dataframe(res["importances"], use_container_width=True, hide_index=True)
-
-with col_right:
-    st.subheader("Real Dataset Sample (660 Players)")
-    df = res["df"]
-    cols = [c for c in ["name", "club", "position_category", "age", "matches", "goals", "assists", "market_value_eur"] if c in df.columns]
-    st.dataframe(df[cols].head(25), use_container_width=True, hide_index=True)
+st.subheader(f"Feature Importance ({position_category})")
+st.dataframe(res["importances"], use_container_width=True, hide_index=True)
