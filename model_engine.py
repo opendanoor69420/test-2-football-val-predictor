@@ -9,7 +9,7 @@ from data_preprocessing import load_data
 from feature_engineering import FEATURE_COLUMNS, build_features
 from pr_calibration import calibrate_prediction
 
-CACHE_VERSION = "v6_gated_feature_priority"
+CACHE_VERSION = "v7_theme_and_train_r2"
 
 
 @st.cache_resource
@@ -48,17 +48,21 @@ def get_trained_models(data_path: str = "players.csv", version: str = CACHE_VERS
             pos_rf.fit(X.loc[idx], y_log.loc[idx])
             position_models[pos] = pos_rf
 
-    preds_log = global_model.predict(X_test[feature_cols])
-    preds_eur = np.expm1(np.clip(preds_log, 0.0, None))
+    train_preds_log = global_model.predict(X_train[feature_cols])
+    train_r2_pct = float(r2_score(y_train_log, train_preds_log) * 100.0)
+
+    test_preds_log = global_model.predict(X_test[feature_cols])
+    test_preds_eur = np.expm1(np.clip(test_preds_log, 0.0, None))
 
     metrics = {
         "rows_used": int(len(df)),
-        "mae_eur": float(mean_absolute_error(y_test_eur, preds_eur)),
-        "r2_log": float(r2_score(y_test_log, preds_log)),
+        "train_r2_pct": round(train_r2_pct, 1),
+        "show_train_accuracy": bool(train_r2_pct >= 75.0),
+        "mae_eur": float(mean_absolute_error(y_test_eur, test_preds_eur)),
+        "r2_log": float(r2_score(y_test_log, test_preds_log)),
     }
 
     return {
-        "df": df,
         "global_model": global_model,
         "position_models": position_models,
         "feature_columns": feature_cols,
@@ -76,15 +80,6 @@ def _align_features(model, X: pd.DataFrame, fallback_cols: list) -> pd.DataFrame
 
 
 def get_role_feature_importances(pos_cat: str, bundle: dict) -> pd.DataFrame:
-    """
-    Returns effective feature importance combining Random Forest signal + calibrated domain hierarchy:
-    Universal top 3: Player Reputation -> Age -> Matches Played
-    Role-specific order:
-      - Attackers: Goals -> Assists -> Minutes Played -> Club Tier
-      - Midfielders: Assists -> Passing Accuracy -> Ball Winning -> Goals -> Club Tier
-      - Defenders: Clean Sheets -> Defensive Contributions (Tackles + Interceptions) -> Minutes -> Club Tier
-      - Goalkeepers: Clean Sheets (= Saves) -> Saves (= Clean Sheets) -> Minutes -> Club Tier
-    """
     rf_model = bundle.get("position_models", {}).get(pos_cat, bundle["global_model"])
     cols = bundle.get("feature_columns", FEATURE_COLUMNS)
     rf_map = dict(zip(cols, rf_model.feature_importances_))
@@ -118,7 +113,7 @@ def get_role_feature_importances(pos_cat: str, bundle: dict) -> pd.DataFrame:
             ("Defensive Contributions (Tackles + Interceptions)", 0.14 + rf_map.get("defensive_actions_per_90", 0.0) * 0.15),
             ("Minutes & Club Tier", 0.05 + rf_map.get("minutes_played", 0.0) * 0.10),
         ]
-    else:  # Goalkeepers: Clean Sheets = Saves
+    else:
         shared_gk_weight = 0.165 + (rf_map.get("clean_sheet_rate", 0.0) + rf_map.get("saves_per_90", 0.0)) * 0.075
         ordered_specs = [
             ("Player Reputation", 0.27 + rf_map.get("player_reputation", 0.0) * 0.15),
@@ -183,5 +178,4 @@ def predict_player_value(player_input: dict) -> dict:
         "calibrated_eur": calibrated_eur,
         "metrics": bundle["metrics"],
         "importances": importances,
-        "df": bundle["df"],
     }
