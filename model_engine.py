@@ -77,6 +77,7 @@ def predict_player_value(player_input: dict) -> dict:
         "minutes_played": float(player_input["minutes_played"]),
         "goals": float(player_input["goals"]),
         "assists": float(player_input["assists"]),
+        "clean_sheets": float(player_input.get("clean_sheets", 0)),
         "position_category": pos_cat,
     }])
 
