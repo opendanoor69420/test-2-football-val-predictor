@@ -9,6 +9,7 @@ NUMERIC_DEFAULTS = {
     "minutes_played": 0.0,
     "goals": 0.0,
     "assists": 0.0,
+    "clean_sheets": 0.0,
 }
 
 def load_data(file_path: str = "players.csv") -> pd.DataFrame:
@@ -26,7 +27,13 @@ def load_data(file_path: str = "players.csv") -> pd.DataFrame:
 
     for col, default in NUMERIC_DEFAULTS.items():
         if col not in df.columns:
-            df[col] = float(default)
+            # Estimate clean sheets from matches for defenders/keepers if column is absent in CSV
+            if col == "clean_sheets":
+                matches = pd.to_numeric(df.get("matches", 0.0), errors="coerce").fillna(0.0)
+                is_def_gk = df["position_category"].isin(["Defenders", "Goalkeepers"])
+                df[col] = (matches * 0.30).where(is_def_gk, 0.0)
+            else:
+                df[col] = float(default)
         else:
             df[col] = pd.to_numeric(df[col], errors="coerce").fillna(float(default))
 
